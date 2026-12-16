@@ -226,7 +226,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
         if ok {
             let mut guard = WAKE_ENGINE.lock().unwrap();
             if let Ok(d) = DtwHotword::new(&path) {
-                *guard = Some(WakeWordEngine::new(d));
+                *guard = Some(WakeWordEngine::new(Box::new(d) as Box<dyn HotwordDetector + Send>));
             }
         }
         ok
