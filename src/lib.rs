@@ -1,11 +1,11 @@
 pub mod agent;
 pub mod audio;
+pub mod features;
 pub mod gguf;
+pub mod keyword;
 pub mod wakeword_audio;
 #[cfg(target_os = "android")]
 pub mod jni;
 pub mod personality;
-#[cfg(feature = "porcupine")]
-pub mod porcupine;
 pub mod tools;
 pub mod wakeword;

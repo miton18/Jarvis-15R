@@ -10,8 +10,6 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-# Moteur wake word Porcupine (custom .ppn) via FFI main sur libpv_porcupine.so.
-porcupine = []
 # Moteur wake word ONNX on-device (openWakeWord), chargé dynamiquement.
 onnx = ["dep:ort"]
 

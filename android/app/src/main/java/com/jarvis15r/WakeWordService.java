@@ -28,26 +28,12 @@ public class WakeWordService extends Service {
         System.loadLibrary("jarvis-jni");
     }
 
-    static native void nativeInitWakeWord(String ppnPath);
+    static native void nativeInitWakeWord(String templatesPath);
     static native boolean nativeFeedAudio(short[] samples);
+    static native boolean nativeEnrollTemplate(String templatesPath, short[] samples);
 
-    /** Copie le .ppn custom + les params Porcupine depuis les assets. */
-    private String installWakeWordModel() {
-        try {
-            copyAsset("jarvis.ppn");
-            copyAsset("pv_porcupine_params.pv");
-            return new java.io.File(getFilesDir(), "jarvis.ppn").getAbsolutePath();
-        } catch (java.io.IOException e) {
-            return null; // fallback détecteur énergie côté Rust
-        }
-    }
-
-    private void copyAsset(String name) throws java.io.IOException {
-        java.io.File out = new java.io.File(getFilesDir(), name);
-        try (java.io.InputStream in = getAssets().open(name);
-             java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
-            in.transferTo(fos);
-        }
+    private String templatesPath() {
+        return new java.io.File(getFilesDir(), "templates.json").getAbsolutePath();
     }
 
     private AudioRecord recorder;
@@ -71,8 +57,7 @@ public class WakeWordService extends Service {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:wakeword");
         wakeLock.acquire();
 
-        String ppn = installWakeWordModel();
-        if (ppn != null) nativeInitWakeWord(ppn);
+        nativeInitWakeWord(templatesPath());
 
         int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);

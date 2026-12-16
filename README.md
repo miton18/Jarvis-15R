@@ -20,15 +20,16 @@ Assistant IA personnel, 100 % on-device, cible : OnePlus 15R (Snapdragon 8 Gen 5
 cargo test
 ```
 
-## Wake word custom « Jarvis » (Porcupine)
+## Wake word custom « Jarvis » — 100 % fait maison, aucun service tiers
 
-Le plus perf/fiable pour un mot custom : moteur **Porcupine** (Picovoice).
+Pipeline pur Rust : **MFCC (FFT radix-2, filtres mel, DCT-II) + DTW** contre des
+templates que TU enregistres en disant « jarvis » (enrollment on-device).
 
-1. Crée le mot « jarvis » dans la [Picovoice Console](https://console.picovoice.ai/) → télécharge `jarvis.ppn` + `pv_porcupine_params.pv`, note ta **AccessKey**
-2. Place les deux fichiers dans `android/app/src/main/assets/`, et `libpv_porcupine.so` (arm64) dans `android/app/src/main/jniLibs/arm64-v8a/`
-3. Build : `PORCUPINE_ACCESS_KEY=ta_cle cargo ndk build --target aarch64-linux-android --release --features porcupine`
-   (le binding est un FFI main sur la lib native, aucune crate)
-4. Sans le `.ppn` ou sans la feature, fallback automatique : détecteur par énergie (pur Rust)
+1. Dans l'app, lance l'enrollment (5 échantillons de « jarvis") → `nativeEnrollTemplate`
+   sauvegarde dans `files/templates.json`
+2. Au démarrage, `nativeInitWakeWord(templatesPath)` charge les templates
+3. Chaque fenêtre de 1,3 s du micro est comparée par DTW ; seuil ajustable
+4. Sans templates enrollés, fallback automatique : détecteur par énergie (pur Rust)
 
 Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise
 via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process`).
