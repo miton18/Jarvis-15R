@@ -19,18 +19,22 @@ jobs:
         with:
           tool: cargo-ndk
 
-      - name: Build lib Rust (arm64)
-        run: |
-          cargo ndk --target aarch64-linux-android --release build
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          cp target/aarch64-linux-android/release/libjarvis.so android/app/src/main/jniLibs/arm64-v8a/
-
-      - name: Java + Android SDK
+      - name: Java + Android SDK + NDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+      - name: Install NDK
+        run: |
+          sdkmanager "ndk;27.0.12077973"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Build lib Rust (arm64)
+        run: |
+          cargo ndk build --target aarch64-linux-android --release
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libjarvis.so android/app/src/main/jniLibs/arm64-v8a/
 
       - name: Gradle assembleDebug (auto-signé, installable)
         run: |
