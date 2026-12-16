@@ -41,6 +41,47 @@ impl HotwordDetector for OnnxHotword {
     }
 }
 
+/// Détecteur Porcupine avec un mot custom `.ppn` (feature `porcupine`).
+/// Le plus performant et fiable pour un hotword custom : moteur Picovoice,
+/// frame fixe de 512 échantillons @16 kHz, conso CPU très faible.
+#[cfg(feature = "porcupine")]
+pub struct PorcupineHotword {
+    engine: pv_porcupine::Porcupine,
+    frame_length: usize,
+    acc: Vec<i16>,
+}
+
+#[cfg(feature = "porcupine")]
+impl PorcupineHotword {
+    pub fn new(ppn_path: &str) -> Result<Self, String> {
+        let engine = pv_porcupine::PorcupineBuilder::new_with_keyword_paths(&[ppn_path.to_string()])
+            .init()
+            .map_err(|e| e.to_string())?;
+        Ok(PorcupineHotword {
+            frame_length: engine.frame_length(),
+            engine,
+            acc: Vec::with_capacity(engine.frame_length()),
+        })
+    }
+}
+
+#[cfg(feature = "porcupine")]
+impl HotwordDetector for PorcupineHotword {
+    fn detect(&mut self, window: &[i16]) -> bool {
+        self.acc.extend_from_slice(window);
+        let mut detected = false;
+        while self.acc.len() >= self.frame_length {
+            let frame: Vec<i16> = self.acc.drain(..self.frame_length).collect();
+            if let Ok(idx) = self.engine.process(&frame) {
+                if idx >= 0 {
+                    detected = true;
+                }
+            }
+        }
+        detected
+    }
+}
+
 /// Fallback pur Rust : VAD + pic d'énergie soutenu (détection basique, tests).
 pub struct EnergyHotword {
     pub min_peak_rms: f32,

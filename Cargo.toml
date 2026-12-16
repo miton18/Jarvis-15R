@@ -10,11 +10,14 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
+# Moteur wake word Porcupine (custom .ppn, le plus perf/fiable pour un mot custom).
+porcupine = ["dep:pv_porcupine"]
 # Moteur wake word ONNX on-device (openWakeWord), chargé dynamiquement.
 onnx = ["dep:ort"]
 
 [dependencies]
 serde_json = "1"
+pv_porcupine = { version = "3", optional = true }
 ort = { version = "2.0.0-rc.10", optional = true, features = ["load-dynamic"] }
 
 [profile.release]

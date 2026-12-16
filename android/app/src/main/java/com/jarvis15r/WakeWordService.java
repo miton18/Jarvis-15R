@@ -28,7 +28,22 @@ public class WakeWordService extends Service {
         System.loadLibrary("jarvis-jni");
     }
 
+    static native void nativeInitWakeWord(String ppnPath);
     static native boolean nativeFeedAudio(short[] samples);
+
+    /** Copie le .ppn custom depuis les assets vers le stockage interne et l'initialise. */
+    private String installWakeWordModel() {
+        try {
+            java.io.File out = new java.io.File(getFilesDir(), "jarvis.ppn");
+            try (java.io.InputStream in = getAssets().open("jarvis.ppn");
+                 java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                in.transferTo(fos);
+            }
+            return out.getAbsolutePath();
+        } catch (java.io.IOException e) {
+            return null; // fallback détecteur énergie côté Rust
+        }
+    }
 
     private AudioRecord recorder;
     private ExecutorService io;
@@ -50,6 +65,9 @@ public class WakeWordService extends Service {
         PowerManager pm = getSystemService(PowerManager.class);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jarvis:wakeword");
         wakeLock.acquire();
+
+        String ppn = installWakeWordModel();
+        if (ppn != null) nativeInitWakeWord(ppn);
 
         int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);

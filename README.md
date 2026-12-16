@@ -20,6 +20,18 @@ Assistant IA personnel, 100 % on-device, cible : OnePlus 15R (Snapdragon 8 Gen 5
 cargo test
 ```
 
+## Wake word custom « Jarvis » (Porcupine)
+
+Le plus perf/fiable pour un mot custom : moteur **Porcupine** (Picovoice).
+
+1. Crée le mot « jarvis » dans la [Picovoice Console](https://console.picovoice.ai/) → télécharge `jarvis.ppn`
+2. Place-le dans `android/app/src/main/assets/jarvis.ppn`
+3. Build avec la feature : `cargo ndk build --target aarch64-linux-android --release --features porcupine`
+4. Sans le `.ppn` ou sans la feature, fallback automatique : détecteur par énergie (pur Rust)
+
+Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise
+via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process`).
+
 ## Android : déclarer Jarvis assistant numérique
 
 1. Build du `.so` Rust : `cargo ndk build --target aarch64-linux-android --release`

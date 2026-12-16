@@ -7,7 +7,9 @@
 #![cfg(target_os = "android")]
 
 use crate::agent::Agent;
-use crate::wakeword_audio::{EnergyHotword, WakeWordEngine};
+#[cfg(feature = "porcupine")]
+use crate::wakeword_audio::PorcupineHotword;
+use crate::wakeword_audio::{EnergyHotword, HotwordDetector, WakeWordEngine};
 use std::ffi::{c_char, c_void};
 use std::os::raw::c_uchar;
 use std::sync::Mutex;
@@ -27,7 +29,19 @@ const IDX_RELEASE_STRING_UTF_CHARS: usize = 170;
 const IDX_NEW_STRING_UTF: usize = 167;
 
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
-static WAKE_ENGINE: Mutex<Option<WakeWordEngine<EnergyHotword>>> = Mutex::new(None);
+static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector>>>> = Mutex::new(None);
+
+/// Construit le détecteur : Porcupine custom si la feature est active et le
+/// chemin fourni, sinon fallback énergie.
+fn build_detector(ppn_path: Option<String>) -> Box<dyn HotwordDetector> {
+    #[cfg(feature = "porcupine")]
+    if let Some(path) = ppn_path {
+        if let Ok(d) = PorcupineHotword::new(&path) {
+            return Box::new(d);
+        }
+    }
+    Box::new(EnergyHotword::new())
+}
 
 unsafe fn get_string_utf(env: JNIEnvPtr, s: JString) -> Option<String> {
     let table = *env;
@@ -72,6 +86,21 @@ pub extern "C" fn rust_respond(env: JNIEnvPtr, input: JString) -> JString {
 
 /// Appelé par le service Android à chaque bloc micro (PCM16 16 kHz mono).
 /// Retourne true si le hotword "jarvis" est détecté.
+/// Initialise le moteur de wake word avec le chemin du .ppn custom (assets copiés).
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeInitWakeWord(
+    env: JNIEnvPtr,
+    _class: JClass,
+    ppn_path: JString,
+) {
+    unsafe {
+        if let Some(path) = get_string_utf(env, ppn_path) {
+            let mut guard = WAKE_ENGINE.lock().unwrap();
+            *guard = Some(WakeWordEngine::new(build_detector(Some(path))));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
     env: JNIEnvPtr,
@@ -93,7 +122,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
         let pcm = std::slice::from_raw_parts(ptr, n);
         let detected = {
             let mut guard = WAKE_ENGINE.lock().unwrap();
-            let engine = guard.get_or_insert_with(|| WakeWordEngine::new(EnergyHotword::new()));
+            let engine = guard.get_or_insert_with(|| WakeWordEngine::new(build_detector(None)));
             engine.feed(pcm)
         };
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
