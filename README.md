@@ -39,6 +39,13 @@ templates que TU enregistres en disant « jarvis » (enrollment on-device).
   envoie le texte à `JarvisVoiceService.onTranscript` → cœur Rust → réponse
 - Sans la feature/modèle, stub STT (tests host)
 
+## TTS local (Piper) — voix « majordome »
+
+- Voix : `fr_FR-tom-medium` (Piper, Hugging Face rhasspy/piper-voices) → `fr_FR-tom-medium.onnx` + `.json` dans `assets/`
+- Timbre Jarvis : `length_scale=1.12` (débit posé) + `noise_scale=0.55` dans `src/tts.rs`
+- Build : `cargo ndk build --target aarch64-linux-android --release --features tts`
+- Lecture via `AudioTrack` (PCM16), fallback `TextToSpeech` Android si assets absents
+
 Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise
 via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process`).
 

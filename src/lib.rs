@@ -8,5 +8,6 @@ pub mod wakeword_audio;
 pub mod jni;
 pub mod personality;
 pub mod stt;
+pub mod tts;
 pub mod tools;
 pub mod wakeword;

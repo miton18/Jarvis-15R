@@ -8,6 +8,9 @@
 
 use crate::agent::Agent;
 use crate::stt::{StubTranscriber, Transcriber};
+use crate::tts::{Speaker, StubSpeaker};
+#[cfg(feature = "tts")]
+use crate::tts::PiperSpeaker;
 #[cfg(feature = "stt")]
 use crate::stt::WhisperTranscriber;
 use crate::wakeword_audio::{DtwHotword, EnergyHotword, HotwordDetector, WakeWordEngine};
@@ -32,6 +35,17 @@ const IDX_NEW_STRING_UTF: usize = 167;
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector>>>> = Mutex::new(None);
 static STT: Mutex<Option<Box<dyn Transcriber + Send>>> = Mutex::new(None);
+static TTS: Mutex<Option<Box<dyn Speaker + Send>>> = Mutex::new(None);
+
+fn build_speaker(config_path: Option<String>, model_path: Option<String>) -> Box<dyn Speaker + Send> {
+    #[cfg(feature = "tts")]
+    if let (Some(cfg), Some(model)) = (config_path, model_path) {
+        if let Ok(s) = PiperSpeaker::new(&cfg, &model) {
+            return Box::new(s);
+        }
+    }
+    Box::new(StubSpeaker)
+}
 
 /// Construit le transcripteur : Whisper local (feature `stt`) ou stub.
 fn build_transcriber(model_path: Option<String>) -> Box<dyn Transcriber + Send> {
@@ -161,6 +175,65 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
 }
 
 /// Initialise le STT local avec le chemin du modèle ggml (assets copiés).
+/// Initialise le TTS local Piper (config JSON + modèle .onnx de la voix).
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_JarvisVoiceService_nativeInitTts(
+    env: JNIEnvPtr,
+    _class: JClass,
+    config_path: JString,
+    model_path: JString,
+) {
+    unsafe {
+        let cfg = get_string_utf(env, config_path);
+        let model = get_string_utf(env, model_path);
+        let mut guard = TTS.lock().unwrap();
+        *guard = Some(build_speaker(cfg, model));
+    }
+}
+
+/// Synthétise `text` en PCM16 mono ; retourne le sample rate via nativeTtsSampleRate.
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_JarvisVoiceService_nativeSpeak(
+    env: JNIEnvPtr,
+    _class: JClass,
+    text: JString,
+) -> JShortArray {
+    unsafe {
+        let Some(text) = get_string_utf(env, text) else {
+            return std::ptr::null();
+        };
+        let guard = TTS.lock().unwrap();
+        let Some(speaker) = guard.as_ref() else {
+            return std::ptr::null();
+        };
+        let Ok(pcm) = speaker.speak(&text) else {
+            return std::ptr::null();
+        };
+        let table = *env;
+        let new_arr: extern "C" fn(JNIEnvPtr, i32) -> JShortArray =
+            std::mem::transmute(*table.add(172)); // NewShortArray
+        let set_region: extern "C" fn(JNIEnvPtr, JShortArray, i32, i32, *const i16) =
+            std::mem::transmute(*table.add(188)); // SetShortArrayRegion
+        let arr = new_arr(env, pcm.len() as i32);
+        if !arr.is_null() {
+            set_region(env, arr, 0, pcm.len() as i32, pcm.as_ptr());
+        }
+        arr
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_JarvisVoiceService_nativeTtsSampleRate(
+    _env: JNIEnvPtr,
+    _class: JClass,
+) -> i32 {
+    TTS.lock()
+        .unwrap()
+        .as_ref()
+        .map(|s| s.sample_rate() as i32)
+        .unwrap_or(16000)
+}
+
 #[no_mangle]
 pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeInitStt(
     env: JNIEnvPtr,
