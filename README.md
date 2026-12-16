@@ -19,3 +19,16 @@ Assistant IA personnel, 100 % on-device, cible : OnePlus 15R (Snapdragon 8 Gen 5
 ```sh
 cargo test
 ```
+
+## Android : déclarer Jarvis assistant numérique
+
+1. Build du `.so` Rust : `cargo ndk build --target aarch64-linux-android --release`
+   (copier `libjarvis.so` dans `android/app/src/main/jniLibs/arm64-v8a/`)
+2. Build de l'APK : `cd android && ./gradlew :app:assembleRelease`
+3. Install : `adb install app/build/outputs/apk/release/app-release.apk`
+4. Ouvrir l'app Jarvis → elle demande le **rôle ASSISTANT** (assistant numérique par défaut),
+   ou via *Réglages > Apps > Apps par défaut > Assistant numérique*.
+
+L'appui long sur le bouton power lance alors la session vocale Jarvis
+(`JarvisVoiceService`, `VoiceInteractionService`) à la place de Google Assistant.
+

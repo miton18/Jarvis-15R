@@ -5,6 +5,9 @@ edition = "2021"
 description = "Assistant IA personnel on-device (OnePlus 15R / Snapdragon 8 Gen 5)"
 license = "MIT"
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 serde_json = "1"
 
