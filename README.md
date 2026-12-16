@@ -24,9 +24,10 @@ cargo test
 
 Le plus perf/fiable pour un mot custom : moteur **Porcupine** (Picovoice).
 
-1. Crée le mot « jarvis » dans la [Picovoice Console](https://console.picovoice.ai/) → télécharge `jarvis.ppn`
-2. Place-le dans `android/app/src/main/assets/jarvis.ppn`
-3. Build avec la feature : `cargo ndk build --target aarch64-linux-android --release --features porcupine`
+1. Crée le mot « jarvis » dans la [Picovoice Console](https://console.picovoice.ai/) → télécharge `jarvis.ppn` + `pv_porcupine_params.pv`, note ta **AccessKey**
+2. Place les deux fichiers dans `android/app/src/main/assets/`, et `libpv_porcupine.so` (arm64) dans `android/app/src/main/jniLibs/arm64-v8a/`
+3. Build : `PORCUPINE_ACCESS_KEY=ta_cle cargo ndk build --target aarch64-linux-android --release --features porcupine`
+   (le binding est un FFI main sur la lib native, aucune crate)
 4. Sans le `.ppn` ou sans la feature, fallback automatique : détecteur par énergie (pur Rust)
 
 Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise

@@ -31,17 +31,22 @@ public class WakeWordService extends Service {
     static native void nativeInitWakeWord(String ppnPath);
     static native boolean nativeFeedAudio(short[] samples);
 
-    /** Copie le .ppn custom depuis les assets vers le stockage interne et l'initialise. */
+    /** Copie le .ppn custom + les params Porcupine depuis les assets. */
     private String installWakeWordModel() {
         try {
-            java.io.File out = new java.io.File(getFilesDir(), "jarvis.ppn");
-            try (java.io.InputStream in = getAssets().open("jarvis.ppn");
-                 java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
-                in.transferTo(fos);
-            }
-            return out.getAbsolutePath();
+            copyAsset("jarvis.ppn");
+            copyAsset("pv_porcupine_params.pv");
+            return new java.io.File(getFilesDir(), "jarvis.ppn").getAbsolutePath();
         } catch (java.io.IOException e) {
             return null; // fallback détecteur énergie côté Rust
+        }
+    }
+
+    private void copyAsset(String name) throws java.io.IOException {
+        java.io.File out = new java.io.File(getFilesDir(), name);
+        try (java.io.InputStream in = getAssets().open(name);
+             java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+            in.transferTo(fos);
         }
     }
 

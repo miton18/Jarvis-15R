@@ -10,6 +10,12 @@ use crate::agent::Agent;
 #[cfg(feature = "porcupine")]
 use crate::wakeword_audio::PorcupineHotword;
 use crate::wakeword_audio::{EnergyHotword, HotwordDetector, WakeWordEngine};
+
+#[cfg(feature = "porcupine")]
+const PORCUPINE_ACCESS_KEY: &str = match option_env!("PORCUPINE_ACCESS_KEY") {
+    Some(k) => k,
+    None => "",
+};
 use std::ffi::{c_char, c_void};
 use std::os::raw::c_uchar;
 use std::sync::Mutex;
@@ -36,7 +42,9 @@ static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector>>>> = Mu
 fn build_detector(ppn_path: Option<String>) -> Box<dyn HotwordDetector> {
     #[cfg(feature = "porcupine")]
     if let Some(path) = ppn_path {
-        if let Ok(d) = PorcupineHotword::new(&path) {
+        // Le modèle de params Porcupine est embarqué à côté du .ppn (assets).
+        let model = path.replace("jarvis.ppn", "pv_porcupine_params.pv");
+        if let Ok(d) = PorcupineHotword::new(PORCUPINE_ACCESS_KEY, &model, &path) {
             return Box::new(d);
         }
     }

@@ -41,26 +41,25 @@ impl HotwordDetector for OnnxHotword {
     }
 }
 
-/// Détecteur Porcupine avec un mot custom `.ppn` (feature `porcupine`).
+/// Détecteur Porcupine avec un mot custom `.ppn` (feature `porcupine`, FFI main).
 /// Le plus performant et fiable pour un hotword custom : moteur Picovoice,
 /// frame fixe de 512 échantillons @16 kHz, conso CPU très faible.
 #[cfg(feature = "porcupine")]
 pub struct PorcupineHotword {
-    engine: pv_porcupine::Porcupine,
+    engine: crate::porcupine::Porcupine,
     frame_length: usize,
     acc: Vec<i16>,
 }
 
 #[cfg(feature = "porcupine")]
 impl PorcupineHotword {
-    pub fn new(ppn_path: &str) -> Result<Self, String> {
-        let engine = pv_porcupine::PorcupineBuilder::new_with_keyword_paths(&[ppn_path.to_string()])
-            .init()
-            .map_err(|e| e.to_string())?;
+    pub fn new(access_key: &str, model_params_path: &str, ppn_path: &str) -> Result<Self, String> {
+        let engine = crate::porcupine::Porcupine::new(access_key, model_params_path, ppn_path, 0.5)?;
+        let frame_length = engine.frame_length();
         Ok(PorcupineHotword {
-            frame_length: engine.frame_length(),
             engine,
-            acc: Vec::with_capacity(engine.frame_length()),
+            frame_length,
+            acc: Vec::with_capacity(frame_length),
         })
     }
 }
@@ -72,10 +71,8 @@ impl HotwordDetector for PorcupineHotword {
         let mut detected = false;
         while self.acc.len() >= self.frame_length {
             let frame: Vec<i16> = self.acc.drain(..self.frame_length).collect();
-            if let Ok(idx) = self.engine.process(&frame) {
-                if idx >= 0 {
-                    detected = true;
-                }
+            if self.engine.process(&frame).is_some() {
+                detected = true;
             }
         }
         detected
