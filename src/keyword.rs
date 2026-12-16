@@ -57,6 +57,10 @@ impl KeywordSpotter {
         if self.templates.is_empty() {
             return false;
         }
+        // Gate d'énergie : on ne fait tourner le DTW que sur de la parole.
+        if crate::audio::rms(window_pcm) < 300.0 {
+            return false;
+        }
         let feats = mfcc(window_pcm, crate::audio::SAMPLE_RATE);
         if feats.is_empty() {
             return false;
@@ -143,14 +147,16 @@ mod tests {
     }
 
     #[test]
-    fn spotter_detects_enrolled_word_rejects_noise() {
+    fn spotter_detects_enrolled_word_rejects_other_sounds() {
         let mut sp = KeywordSpotter::new(60.0);
         let word = speech_like(16000, 180.0);
         for _ in 0..3 {
             sp.enroll(&word);
         }
         assert!(sp.detect(&speech_like(16000, 182.0))); // même "mot"
+        assert!(!sp.detect(&speech_like(16000, 420.0))); // "autre mot" (autre timbre)
         assert!(!sp.detect(&noise(16000, 42))); // bruit
+        assert!(!sp.detect(&vec![0i16; 16000])); // silence (gate énergie)
     }
 
     #[test]
