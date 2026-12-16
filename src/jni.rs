@@ -23,9 +23,66 @@ type JString = *const c_void;
 type JClass = *const c_void;
 type JShortArray = *const c_void;
 
-// Indices JNI supplémentaires pour les tableaux de short.
-const IDX_GET_SHORT_ARRAY_ELEMENTS: usize = 184;
-const IDX_RELEASE_SHORT_ARRAY_ELEMENTS: usize = 185;
+// Indices JNI (table JNINativeInterface, ordre de jni.h).
+const IDX_FIND_CLASS: usize = 6;
+const IDX_GET_STATIC_METHOD_ID: usize = 113;
+const IDX_CALL_STATIC_OBJECT_METHOD: usize = 114;
+const IDX_GET_ARRAY_LENGTH: usize = 171;
+const IDX_NEW_SHORT_ARRAY: usize = 178;
+const IDX_GET_SHORT_ARRAY_ELEMENTS: usize = 186;
+const IDX_RELEASE_SHORT_ARRAY_ELEMENTS: usize = 194;
+const IDX_SET_SHORT_ARRAY_REGION: usize = 210;
+// Indices JNIInvokeInterface.
+const IDX_ATTACH_CURRENT_THREAD: usize = 4;
+
+static JAVA_VM: Mutex<Option<*mut c_void>> = Mutex::new(None);
+
+#[no_mangle]
+pub extern "C" fn JNI_OnLoad(vm: *mut c_void, _reserved: *mut c_void) -> i32 {
+    unsafe {
+        *JAVA_VM.lock().unwrap() = Some(vm);
+    }
+    0x0001_0006 // JNI_VERSION_1_6
+}
+
+/// Appel montant Rust -> Java : MediaControls.command(action).
+pub fn call_media_command(action: &str) -> Result<String, String> {
+    unsafe {
+        let vm = (*JAVA_VM.lock().unwrap()).ok_or("JavaVM non initialisé")?;
+        let invoke = *vm; // JNIInvokeInterface*
+        let attach: extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_void) -> i32 =
+            std::mem::transmute(*invoke.add(IDX_ATTACH_CURRENT_THREAD));
+        let mut env: JNIEnvPtr = std::ptr::null();
+        let rc = attach(vm, &mut env as *mut JNIEnvPtr as *mut *mut c_void, std::ptr::null_mut());
+        if rc != 0 || env.is_null() {
+            return Err(format!("AttachCurrentThread rc={rc}"));
+        }
+        let table = *env;
+        let find_class: extern "C" fn(JNIEnvPtr, *const c_char) -> JClass =
+            std::mem::transmute(*table.add(IDX_FIND_CLASS));
+        let cls_name = CString::new("com/jarvis15r/MediaControls").unwrap();
+        let cls = find_class(env, cls_name.as_ptr());
+        if cls.is_null() {
+            return Err("MediaControls introuvable".into());
+        }
+        let get_mid: extern "C" fn(JNIEnvPtr, JClass, *const c_char, *const c_char) -> *mut c_void =
+            std::mem::transmute(*table.add(IDX_GET_STATIC_METHOD_ID));
+        let mname = CString::new("command").unwrap();
+        let msig = CString::new("(Ljava/lang/String;)Ljava/lang/String;").unwrap();
+        let mid = get_mid(env, cls, mname.as_ptr(), msig.as_ptr());
+        if mid.is_null() {
+            return Err("méthode command absente".into());
+        }
+        let call: extern "C" fn(JNIEnvPtr, JClass, *mut c_void, JString) -> JString =
+            std::mem::transmute(*table.add(IDX_CALL_STATIC_OBJECT_METHOD));
+        let jaction = new_string_utf(env, action);
+        let jres = call(env, cls, mid, jaction);
+        if jres.is_null() {
+            return Err("réponse Java null".into());
+        }
+        get_string_utf(env, jres).ok_or("réponse illisible".into())
+    }
+}
 
 // Indices dans la table de fonctions JNI (stable, spécifiée par le JNI spec).
 const IDX_GET_STRING_UTF_CHARS: usize = 169;
@@ -147,7 +204,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
         let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
             std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
         let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
-            std::mem::transmute(*table.add(171)); // GetArrayLength
+            std::mem::transmute(*table.add(IDX_GET_ARRAY_LENGTH));
         let ptr = get(env, samples, std::ptr::null_mut());
         if ptr.is_null() {
             return false;
@@ -155,7 +212,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
         let n = len(env, samples) as usize;
         let pcm = std::slice::from_raw_parts(ptr, n).to_vec();
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
 
         let mut spotter = crate::keyword::KeywordSpotter::load(&path).unwrap_or_else(|_| {
@@ -211,9 +268,9 @@ pub extern "C" fn Java_com_jarvis15r_JarvisVoiceService_nativeSpeak(
         };
         let table = *env;
         let new_arr: extern "C" fn(JNIEnvPtr, i32) -> JShortArray =
-            std::mem::transmute(*table.add(172)); // NewShortArray
+            std::mem::transmute(*table.add(IDX_NEW_SHORT_ARRAY));
         let set_region: extern "C" fn(JNIEnvPtr, JShortArray, i32, i32, *const i16) =
-            std::mem::transmute(*table.add(188)); // SetShortArrayRegion
+            std::mem::transmute(*table.add(IDX_SET_SHORT_ARRAY_REGION));
         let arr = new_arr(env, pcm.len() as i32);
         if !arr.is_null() {
             set_region(env, arr, 0, pcm.len() as i32, pcm.as_ptr());
@@ -259,7 +316,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeTranscribe(
         let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
             std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
         let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
-            std::mem::transmute(*table.add(171)); // GetArrayLength
+            std::mem::transmute(*table.add(IDX_GET_ARRAY_LENGTH));
         let ptr = get(env, samples, std::ptr::null_mut());
         if ptr.is_null() {
             return std::ptr::null();
@@ -267,7 +324,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeTranscribe(
         let n = len(env, samples) as usize;
         let pcm = std::slice::from_raw_parts(ptr, n).to_vec();
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
 
         let guard = STT.lock().unwrap();
@@ -296,7 +353,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
         }
         // longueur du tableau
         let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
-            std::mem::transmute(*table.add(171)); // GetArrayLength
+            std::mem::transmute(*table.add(IDX_GET_ARRAY_LENGTH));
         let n = len(env, samples) as usize;
         let pcm = std::slice::from_raw_parts(ptr, n);
         let detected = {
@@ -305,7 +362,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
             engine.feed(pcm)
         };
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
         detected
     }

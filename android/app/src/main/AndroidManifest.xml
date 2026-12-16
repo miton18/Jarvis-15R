@@ -26,6 +26,17 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Écouteur de notifications : requis pour lister les sessions média actives -->
+        <service
+            android:name=".MediaNotificationListener"
+            android:label="Jarvis média"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- Service d'interaction vocale : Jarvis déclaré assistant numérique -->
         <service
             android:name=".JarvisVoiceService"

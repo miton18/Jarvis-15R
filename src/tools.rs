@@ -68,9 +68,26 @@ impl Tool for StubTool {
     }
 }
 
+/// Contrôle média local (hors-ligne, sans compte) : play/pause/next/volume/current.
+struct MediaLocalTool;
+
+impl Tool for MediaLocalTool {
+    fn name(&self) -> &str {
+        "media_local"
+    }
+    fn description(&self) -> &str {
+        "Contrôle la lecture locale (Spotify ou autre) SANS compte : play, pause, next, previous, volume, current"
+    }
+    fn execute(&self, args: &Value) -> Result<String, String> {
+        let action = args["action"].as_str().unwrap_or("current");
+        crate::platform::media_command(action)
+    }
+}
+
 /// Registre des outils disponibles.
 pub fn registry() -> Vec<Box<dyn Tool>> {
     vec![
+        Box::new(MediaLocalTool),
         Box::new(StubTool {
             name: "home_assistant",
             desc: "Contrôle Home Assistant (services, scènes, capteurs)",
@@ -135,12 +152,12 @@ mod tests {
     fn registry_has_all_skills() {
         let reg = registry();
         let names: Vec<&str> = reg.iter().map(|t| t.name()).collect();
-        assert_eq!(names, ["home_assistant", "tahoma", "aldes", "spotify"]);
+        assert_eq!(names, ["media_local", "home_assistant", "tahoma", "aldes", "spotify"]);
     }
 
     #[test]
     fn schema_is_valid_json_with_tools() {
         let s = tools_schema();
-        assert_eq!(s["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(s["tools"].as_array().unwrap().len(), 5);
     }
 }

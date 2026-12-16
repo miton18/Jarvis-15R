@@ -24,6 +24,9 @@ public class AssistantRoleActivity extends Activity {
         }
         // Lance l'écoute continue du hotword (service foreground micro).
         startForegroundService(new Intent(this, WakeWordService.class));
+        MediaControls.init(getApplicationContext());
+        // Demande aussi l'accès écouteur de notifications (contrôle média local).
+        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
         finish();
     }
 }

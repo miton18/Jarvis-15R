@@ -7,6 +7,9 @@ pub mod wakeword_audio;
 #[cfg(target_os = "android")]
 pub mod jni;
 pub mod personality;
+pub mod platform;
+pub mod sha256;
+pub mod spotify;
 pub mod stt;
 pub mod tts;
 pub mod tools;
