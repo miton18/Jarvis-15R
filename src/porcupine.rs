@@ -62,7 +62,7 @@ impl Porcupine {
                 process: std::mem::transmute(sym("pv_porcupine_process")?),
                 delete: std::mem::transmute(sym("pv_porcupine_delete")?),
             };
-            if api.sample_rate() != 16000 {
+            if (api.sample_rate)() != 16000 {
                 return Err("sample rate Porcupine != 16000".into());
             }
             let access = CString::new(access_key).map_err(|e| e.to_string())?;
@@ -82,7 +82,7 @@ impl Porcupine {
             if rc != 0 || handle.is_null() {
                 return Err(format!("pv_porcupine_init a échoué (rc={rc})"));
             }
-            let frame_length = api.frame_length() as usize;
+            let frame_length = (api.frame_length)() as usize;
             Ok(Porcupine {
                 api,
                 handle,
