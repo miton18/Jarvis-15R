@@ -51,7 +51,7 @@ pub fn call_media_command(action: &str) -> Result<String, String> {
             return Err("JavaVM non initialisé".into());
         }
         let vm = vm_addr as *mut c_void;
-        let invoke = *(vm as *const *const c_void); // JNIInvokeInterface*
+        let invoke = vm as *const *const c_void; // JNIInvokeInterface*
         let attach: extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_void) -> i32 =
             std::mem::transmute(*invoke.add(IDX_ATTACH_CURRENT_THREAD));
         let mut env: JNIEnvPtr = std::ptr::null();
@@ -59,7 +59,7 @@ pub fn call_media_command(action: &str) -> Result<String, String> {
         if rc != 0 || env.is_null() {
             return Err(format!("AttachCurrentThread rc={rc}"));
         }
-        let table = *env;
+        let table = env;
         let find_class: extern "C" fn(JNIEnvPtr, *const c_char) -> JClass =
             std::mem::transmute(*table.add(IDX_FIND_CLASS));
         let cls_name = CString::new("com/jarvis15r/MediaControls").unwrap();
@@ -131,7 +131,7 @@ fn build_detector(templates_path: Option<String>) -> Box<dyn HotwordDetector + S
 }
 
 unsafe fn get_string_utf(env: JNIEnvPtr, s: JString) -> Option<String> {
-    let table = *env;
+    let table = env;
     let f: extern "C" fn(JNIEnvPtr, JString, *mut c_uchar) -> *const c_char =
         std::mem::transmute(*table.add(IDX_GET_STRING_UTF_CHARS));
     let ptr = f(env, s, std::ptr::null_mut());
@@ -147,7 +147,7 @@ unsafe fn get_string_utf(env: JNIEnvPtr, s: JString) -> Option<String> {
 }
 
 unsafe fn new_string_utf(env: JNIEnvPtr, s: &str) -> JString {
-    let table = *env;
+    let table = env;
     let f: extern "C" fn(JNIEnvPtr, *const c_char) -> JString =
         std::mem::transmute(*table.add(IDX_NEW_STRING_UTF));
     let c = std::ffi::CString::new(s).unwrap_or_default();
@@ -202,7 +202,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
         let Some(path) = get_string_utf(env, templates_path) else {
             return false;
         };
-        let table = *env;
+        let table = env;
         let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
             std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
         let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
@@ -268,7 +268,7 @@ pub extern "C" fn Java_com_jarvis15r_JarvisVoiceService_nativeSpeak(
         let Ok(pcm) = speaker.speak(&text) else {
             return std::ptr::null();
         };
-        let table = *env;
+        let table = env;
         let new_arr: extern "C" fn(JNIEnvPtr, i32) -> JShortArray =
             std::mem::transmute(*table.add(IDX_NEW_SHORT_ARRAY));
         let set_region: extern "C" fn(JNIEnvPtr, JShortArray, i32, i32, *const i16) =
@@ -314,7 +314,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeTranscribe(
     samples: JShortArray,
 ) -> JString {
     unsafe {
-        let table = *env;
+        let table = env;
         let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
             std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
         let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
@@ -346,7 +346,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
     samples: JShortArray,
 ) -> bool {
     unsafe {
-        let table = *env;
+        let table = env;
         let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
             std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
         let ptr = get(env, samples, std::ptr::null_mut());
