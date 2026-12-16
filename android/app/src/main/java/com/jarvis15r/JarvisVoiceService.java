@@ -41,7 +41,7 @@ public class JarvisVoiceService extends VoiceInteractionService {
             if (status == TextToSpeech.SUCCESS) ttsFallback.setLanguage(Locale.FRENCH);
         });
         // Ouvre la session vocale (appui long bouton power -> ici).
-        showSession(Bundle.EMPTY, true);
+        showSession(Bundle.EMPTY, 0); // flags int, pas boolean
     }
 
     private void copyAssetIfExists(String name, java.io.File out) {
@@ -50,11 +50,6 @@ public class JarvisVoiceService extends VoiceInteractionService {
             in.transferTo(fos);
         } catch (java.io.IOException ignored) {
         }
-    }
-
-    @Override
-    public void onHandleVoiceAction(Bundle args) {
-        // Point d'entrée de la requête vocale (session ouverte par le service).
     }
 
     @Override
