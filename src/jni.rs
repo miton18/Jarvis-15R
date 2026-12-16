@@ -14,7 +14,7 @@ use crate::tts::PiperSpeaker;
 #[cfg(feature = "stt")]
 use crate::stt::WhisperTranscriber;
 use crate::wakeword_audio::{DtwHotword, EnergyHotword, HotwordDetector, WakeWordEngine};
-use std::ffi::{c_char, c_void};
+use std::ffi::{c_char, c_void, CString};
 use std::os::raw::c_uchar;
 use std::sync::Mutex;
 
@@ -35,21 +35,23 @@ const IDX_SET_SHORT_ARRAY_REGION: usize = 210;
 // Indices JNIInvokeInterface.
 const IDX_ATTACH_CURRENT_THREAD: usize = 4;
 
-static JAVA_VM: Mutex<Option<*mut c_void>> = Mutex::new(None);
+static JAVA_VM: Mutex<usize> = Mutex::new(0);
 
 #[no_mangle]
 pub extern "C" fn JNI_OnLoad(vm: *mut c_void, _reserved: *mut c_void) -> i32 {
-    unsafe {
-        *JAVA_VM.lock().unwrap() = Some(vm);
-    }
+    *JAVA_VM.lock().unwrap() = vm as usize;
     0x0001_0006 // JNI_VERSION_1_6
 }
 
 /// Appel montant Rust -> Java : MediaControls.command(action).
 pub fn call_media_command(action: &str) -> Result<String, String> {
     unsafe {
-        let vm = (*JAVA_VM.lock().unwrap()).ok_or("JavaVM non initialisé")?;
-        let invoke = *vm; // JNIInvokeInterface*
+        let vm_addr = *JAVA_VM.lock().unwrap();
+        if vm_addr == 0 {
+            return Err("JavaVM non initialisé".into());
+        }
+        let vm = vm_addr as *mut c_void;
+        let invoke = *(vm as *const *const c_void); // JNIInvokeInterface*
         let attach: extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_void) -> i32 =
             std::mem::transmute(*invoke.add(IDX_ATTACH_CURRENT_THREAD));
         let mut env: JNIEnvPtr = std::ptr::null();
@@ -90,7 +92,7 @@ const IDX_RELEASE_STRING_UTF_CHARS: usize = 170;
 const IDX_NEW_STRING_UTF: usize = 167;
 
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
-static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector>>>> = Mutex::new(None);
+static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector + Send>>>> = Mutex::new(None);
 static STT: Mutex<Option<Box<dyn Transcriber + Send>>> = Mutex::new(None);
 static TTS: Mutex<Option<Box<dyn Speaker + Send>>> = Mutex::new(None);
 
@@ -117,7 +119,7 @@ fn build_transcriber(model_path: Option<String>) -> Box<dyn Transcriber + Send> 
 
 /// Construit le détecteur : DTW sur templates enrollés (fichier JSON) si
 /// disponible, sinon fallback énergie.
-fn build_detector(templates_path: Option<String>) -> Box<dyn HotwordDetector> {
+fn build_detector(templates_path: Option<String>) -> Box<dyn HotwordDetector + Send> {
     if let Some(path) = templates_path {
         if let Ok(d) = DtwHotword::new(&path) {
             if !d.spotter().templates.is_empty() {

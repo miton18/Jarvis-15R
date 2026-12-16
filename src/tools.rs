@@ -43,7 +43,7 @@ fn extract_json(text: &str) -> Option<&str> {
 }
 
 /// Un outil appelable par le modèle.
-pub trait Tool {
+pub trait Tool: Send {
     fn name(&self) -> &str;
     fn description(&self) -> &str;
     /// Exécute l'outil. Les vrais connecteurs (HA, Taohoma...) arrivent ici.

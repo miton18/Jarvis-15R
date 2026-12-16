@@ -7,7 +7,7 @@ use crate::audio::{frames_of, EnergyVad, RingBuffer};
 use crate::wakeword::WAKE_WORD;
 
 /// Trait du détecteur de hotword.
-pub trait HotwordDetector {
+pub trait HotwordDetector: Send {
     /// Consomme un buffer PCM récent (fenêtre glissante) ; true si hotword détecté.
     fn detect(&mut self, window: &[i16]) -> bool;
 }
@@ -104,6 +104,12 @@ impl HotwordDetector for EnergyHotword {
             self.run = 0;
         }
         self.run >= 2 // deux fenêtres consécutives actives
+    }
+}
+
+impl<D: HotwordDetector + ?Sized> HotwordDetector for Box<D> {
+    fn detect(&mut self, window: &[i16]) -> bool {
+        (**self).detect(window)
     }
 }
 
