@@ -148,7 +148,7 @@ mod tests {
 
     #[test]
     fn spotter_detects_enrolled_word_rejects_other_sounds() {
-        let mut sp = KeywordSpotter::new(60.0);
+        let mut sp = KeywordSpotter::new(8.0);
         let word = speech_like(16000, 180.0);
         for _ in 0..3 {
             sp.enroll(&word);
@@ -177,3 +177,4 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 }
+
