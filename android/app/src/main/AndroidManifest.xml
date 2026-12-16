@@ -20,6 +20,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Écoute continue du hotword "Jarvis" (foreground, sans root) -->
+        <service
+            android:name=".WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Service d'interaction vocale : Jarvis déclaré assistant numérique -->
         <service
             android:name=".JarvisVoiceService"

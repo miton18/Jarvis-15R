@@ -1,5 +1,7 @@
 pub mod agent;
+pub mod audio;
 pub mod gguf;
+pub mod wakeword_audio;
 #[cfg(target_os = "android")]
 pub mod jni;
 pub mod personality;

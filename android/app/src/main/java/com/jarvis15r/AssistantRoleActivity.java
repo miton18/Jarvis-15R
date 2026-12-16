@@ -22,6 +22,8 @@ public class AssistantRoleActivity extends Activity {
             // Fallback : réglages système manuels.
             startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
         }
+        // Lance l'écoute continue du hotword (service foreground micro).
+        startForegroundService(new Intent(this, WakeWordService.class));
         finish();
     }
 }
