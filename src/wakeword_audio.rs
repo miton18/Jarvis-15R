@@ -3,7 +3,7 @@
 //! (crate `ort`, chargé dynamiquement) ; sans la feature, un détecteur
 //! par template énergétique sert de fallback testable.
 
-use crate::audio::{frames_of, EnergyVad, RingBuffer, FRAME_SAMPLES};
+use crate::audio::{frames_of, EnergyVad, RingBuffer};
 use crate::wakeword::WAKE_WORD;
 
 /// Trait du détecteur de hotword.
