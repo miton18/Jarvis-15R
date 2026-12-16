@@ -88,17 +88,19 @@ impl Tool for MediaLocalTool {
 pub fn registry() -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(MediaLocalTool),
-        Box::new(StubTool {
-            name: "home_assistant",
-            desc: "Contrôle Home Assistant (services, scènes, capteurs)",
+        Box::new(crate::homeassistant::HaTool::new(
+            &std::env::var("HA_BASE_URL").unwrap_or_else(|_| "http://homeassistant.local:8123".into()),
+            "ha_token.txt",
+        )),
+        Box::new(crate::taohoma::TaohomaTool {
+            client_id: std::env::var("SOMFY_CLIENT_ID").unwrap_or_default(),
+            client_secret: std::env::var("SOMFY_CLIENT_SECRET").unwrap_or_default(),
+            tokens_path: "somfy_tokens.json".into(),
         }),
-        Box::new(StubTool {
-            name: "tahoma",
-            desc: "Pilote Somfy Taohoma (volets, stores, scénarios)",
-        }),
-        Box::new(StubTool {
-            name: "aldes",
-            desc: "Pilote Aldes Connect (VMC, PAC, programmations)",
+        Box::new(crate::aldes::AldesTool {
+            email: std::env::var("ALDES_EMAIL").unwrap_or_default(),
+            password: std::env::var("ALDES_PASSWORD").unwrap_or_default(),
+            tokens_path: "aldes_tokens.json".into(),
         }),
         Box::new(StubTool {
             name: "spotify",

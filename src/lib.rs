@@ -1,7 +1,9 @@
 pub mod agent;
+pub mod aldes;
 pub mod audio;
 pub mod features;
 pub mod gguf;
+pub mod homeassistant;
 pub mod keyword;
 pub mod wakeword_audio;
 #[cfg(target_os = "android")]
@@ -11,6 +13,7 @@ pub mod platform;
 pub mod sha256;
 pub mod spotify;
 pub mod stt;
+pub mod taohoma;
 pub mod tts;
 pub mod tools;
 pub mod wakeword;

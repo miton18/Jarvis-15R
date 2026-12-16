@@ -16,6 +16,11 @@ stt = ["dep:whisper-rs"]
 tts = ["dep:piper-rs"]
 # Connecteur Spotify (HTTP via ureq + rustls).
 spotify = ["dep:ureq"]
+# Connecteur Home Assistant (REST, ureq).
+ha = ["dep:ureq"]
+# Connecteurs Somfy Taohoma et Aldes Connect.
+tahoma = ["dep:ureq"]
+aldes = ["dep:ureq"]
 # Moteur wake word ONNX on-device (openWakeWord), chargé dynamiquement.
 onnx = ["dep:ort"]
 
