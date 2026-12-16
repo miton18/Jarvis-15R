@@ -52,11 +52,11 @@ via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process
 ## Install depuis le téléphone (sans rien builder)
 
 Un workflow GitHub Actions (`.github/workflows/build-apk.yml`) build l'APK à chaque
-push sur `main` et le publie en release tag `apk-latest` :
+push sur `main` (CI vert) :
 
-1. Sur ton téléphone, ouvre `https://github.com/miton18/Jarvis-15R/releases`
-2. Télécharge `app-debug.apk` de la dernière release
-3. Installe-le (autorise « sources inconnues » si demandé) — debug signé, installable tel quel
+1. Sur ton téléphone, ouvre `https://github.com/miton18/Jarvis-15R/actions`
+2. Dernier run « Build APK » en vert → section **Artifacts** → télécharge `jarvis-apk`
+3. Ouvre l'APK téléchargé (zip) → `app-debug.apk`, installe-le (autorise « sources inconnues »)
 4. Ouvre l'app → elle demande le rôle assistant + l'accès notifications
 
 ## Android : déclarer Jarvis assistant numérique (build manuel)
