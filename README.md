@@ -31,6 +31,14 @@ templates que TU enregistres en disant « jarvis » (enrollment on-device).
 3. Chaque fenêtre de 1,3 s du micro est comparée par DTW ; seuil ajustable
 4. Sans templates enrollés, fallback automatique : détecteur par énergie (pur Rust)
 
+## STT local (whisper.cpp)
+
+- Modèle ggml (ex. `ggml-base.bin`, ~150 Mo) placé dans `android/app/src/main/assets/`
+- Build : `cargo ndk build --target aarch64-linux-android --release --features stt`
+- Au hotword, `WakeWordService` enregistre ~4 s, puis `nativeTranscribe` (whisper local, français)
+  envoie le texte à `JarvisVoiceService.onTranscript` → cœur Rust → réponse
+- Sans la feature/modèle, stub STT (tests host)
+
 Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise
 via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process`).
 

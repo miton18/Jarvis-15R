@@ -29,11 +29,27 @@ public class WakeWordService extends Service {
     }
 
     static native void nativeInitWakeWord(String templatesPath);
+    static native void nativeInitStt(String modelPath);
     static native boolean nativeFeedAudio(short[] samples);
     static native boolean nativeEnrollTemplate(String templatesPath, short[] samples);
+    static native String nativeTranscribe(short[] samples);
 
     private String templatesPath() {
         return new java.io.File(getFilesDir(), "templates.json").getAbsolutePath();
+    }
+
+    /** Copie le modèle whisper ggml des assets vers le stockage interne. */
+    private String installSttModel() {
+        try {
+            java.io.File out = new java.io.File(getFilesDir(), "ggml-base.bin");
+            try (java.io.InputStream in = getAssets().open("ggml-base.bin");
+                 java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                in.transferTo(fos);
+            }
+            return out.getAbsolutePath();
+        } catch (java.io.IOException e) {
+            return null; // fallback stub STT côté Rust
+        }
     }
 
     private AudioRecord recorder;
@@ -58,6 +74,8 @@ public class WakeWordService extends Service {
         wakeLock.acquire();
 
         nativeInitWakeWord(templatesPath());
+        String sttModel = installSttModel();
+        if (sttModel != null) nativeInitStt(sttModel);
 
         int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -77,11 +95,28 @@ public class WakeWordService extends Service {
             if (n <= 0) continue;
             short[] chunk = n == BLOCK ? block : java.util.Arrays.copyOf(block, n);
             if (nativeFeedAudio(chunk)) {
-                // Hotword détecté : on ouvre la session vocale.
-                startService(new Intent(this, JarvisVoiceService.class));
+                // Hotword détecté : on enregistre l'énoncé (~4 s) puis on transcrit.
+                io.execute(() -> {
+                    short[] utterance = recordUtterance(4 * SAMPLE_RATE);
+                    String text = nativeTranscribe(utterance);
+                    Intent svc = new Intent(this, JarvisVoiceService.class);
+                    svc.putExtra("transcript", text);
+                    startService(svc);
+                });
             }
         }
         recorder.stop();
+    }
+
+    /** Enregistre `n` échantillons (utterance) depuis le micro. */
+    private short[] recordUtterance(int n) {
+        short[] buf = new short[n];
+        int offset = 0;
+        while (offset < n && running) {
+            int r = recorder.read(buf, offset, Math.min(BLOCK, n - offset));
+            if (r > 0) offset += r;
+        }
+        return java.util.Arrays.copyOf(buf, offset);
     }
 
     @Override

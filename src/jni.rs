@@ -7,6 +7,9 @@
 #![cfg(target_os = "android")]
 
 use crate::agent::Agent;
+use crate::stt::{StubTranscriber, Transcriber};
+#[cfg(feature = "stt")]
+use crate::stt::WhisperTranscriber;
 use crate::wakeword_audio::{DtwHotword, EnergyHotword, HotwordDetector, WakeWordEngine};
 use std::ffi::{c_char, c_void};
 use std::os::raw::c_uchar;
@@ -28,6 +31,18 @@ const IDX_NEW_STRING_UTF: usize = 167;
 
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 static WAKE_ENGINE: Mutex<Option<WakeWordEngine<Box<dyn HotwordDetector>>>> = Mutex::new(None);
+static STT: Mutex<Option<Box<dyn Transcriber + Send>>> = Mutex::new(None);
+
+/// Construit le transcripteur : Whisper local (feature `stt`) ou stub.
+fn build_transcriber(model_path: Option<String>) -> Box<dyn Transcriber + Send> {
+    #[cfg(feature = "stt")]
+    if let Some(path) = model_path {
+        if let Ok(t) = WhisperTranscriber::new(&path) {
+            return Box::new(t);
+        }
+    }
+    Box::new(StubTranscriber)
+}
 
 /// Construit le détecteur : DTW sur templates enrollés (fichier JSON) si
 /// disponible, sinon fallback énergie.
@@ -142,6 +157,53 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
             }
         }
         ok
+    }
+}
+
+/// Initialise le STT local avec le chemin du modèle ggml (assets copiés).
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeInitStt(
+    env: JNIEnvPtr,
+    _class: JClass,
+    model_path: JString,
+) {
+    unsafe {
+        let path = get_string_utf(env, model_path);
+        let mut guard = STT.lock().unwrap();
+        *guard = Some(build_transcriber(path));
+    }
+}
+
+/// Transcrit un buffer PCM16 16 kHz mono en texte (STT local).
+#[no_mangle]
+pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeTranscribe(
+    env: JNIEnvPtr,
+    _class: JClass,
+    samples: JShortArray,
+) -> JString {
+    unsafe {
+        let table = *env;
+        let get: extern "C" fn(JNIEnvPtr, JShortArray, *mut c_uchar) -> *mut i16 =
+            std::mem::transmute(*table.add(IDX_GET_SHORT_ARRAY_ELEMENTS));
+        let len: extern "C" fn(JNIEnvPtr, JShortArray) -> i32 =
+            std::mem::transmute(*table.add(171)); // GetArrayLength
+        let ptr = get(env, samples, std::ptr::null_mut());
+        if ptr.is_null() {
+            return std::ptr::null();
+        }
+        let n = len(env, samples) as usize;
+        let pcm = std::slice::from_raw_parts(ptr, n).to_vec();
+        let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
+            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+        rel(env, samples, ptr, 0);
+
+        let guard = STT.lock().unwrap();
+        let empty = String::new();
+        let text = match guard.as_ref() {
+            Some(t) => t.transcribe(&pcm).unwrap_or_else(|e| format!("[erreur stt: {e}]")),
+            None => empty,
+        };
+        new_string_utf(env, &text)
     }
 }
 

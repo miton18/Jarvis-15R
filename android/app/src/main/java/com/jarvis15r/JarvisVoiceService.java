@@ -35,7 +35,15 @@ public class JarvisVoiceService extends VoiceInteractionService {
 
     @Override
     public void onHandleVoiceAction(Bundle args) {
-        // Point d'entrée de la requête vocale : à connecter au pipeline STT local.
+        // Point d'entrée de la requête vocale (session ouverte par le service).
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && intent.hasExtra("transcript")) {
+            onTranscript(intent.getStringExtra("transcript"));
+        }
+        return START_NOT_STICKY;
     }
 
     /** Reçoit la transcription STT et fait répondre Jarvis (Rust) puis TTS. */
