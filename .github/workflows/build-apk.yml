@@ -11,10 +11,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Rust + cargo-ndk
+      - name: Rust + cargo-ndk + cible Android
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
+          targets: aarch64-linux-android
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
