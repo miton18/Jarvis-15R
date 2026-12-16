@@ -49,7 +49,17 @@ templates que TU enregistres en disant « jarvis » (enrollment on-device).
 Le service `WakeWordService` copie le `.ppn` dans le stockage interne et l'initialise
 via `nativeInitWakeWord` ; chaque frame micro est passée à Porcupine (`process`).
 
-## Android : déclarer Jarvis assistant numérique
+## Install depuis le téléphone (sans rien builder)
+
+Un workflow GitHub Actions (`.github/workflows/build-apk.yml`) build l'APK à chaque
+push sur `main` et le publie en release tag `apk-latest` :
+
+1. Sur ton téléphone, ouvre `https://github.com/miton18/Jarvis-15R/releases`
+2. Télécharge `app-debug.apk` de la dernière release
+3. Installe-le (autorise « sources inconnues » si demandé) — debug signé, installable tel quel
+4. Ouvre l'app → elle demande le rôle assistant + l'accès notifications
+
+## Android : déclarer Jarvis assistant numérique (build manuel)
 
 1. Build du `.so` Rust : `cargo ndk build --target aarch64-linux-android --release`
    (copier `libjarvis.so` dans `android/app/src/main/jniLibs/arm64-v8a/`)

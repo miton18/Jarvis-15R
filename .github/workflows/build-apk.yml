@@ -1,0 +1,57 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust + cargo-ndk
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build lib Rust (arm64)
+        run: |
+          cargo ndk --target aarch64-linux-android --release build
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libjarvis.so android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Java + Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+
+      - name: Gradle assembleDebug (auto-signé, installable)
+        run: |
+          cd android
+          chmod +x gradlew 2>/dev/null || true
+          # pas de wrapper commité -> gradle système ou wrapper généré
+          if [ ! -f gradlew ]; then
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+            gradle wrapper --gradle-version 8.10
+          fi
+          ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: apk-latest
+          name: Jarvis APK (dernier build main)
