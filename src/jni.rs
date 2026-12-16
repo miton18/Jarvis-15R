@@ -212,7 +212,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeEnrollTemplate(
         let n = len(env, samples) as usize;
         let pcm = std::slice::from_raw_parts(ptr, n).to_vec();
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
 
         let mut spotter = crate::keyword::KeywordSpotter::load(&path).unwrap_or_else(|_| {
@@ -324,7 +324,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeTranscribe(
         let n = len(env, samples) as usize;
         let pcm = std::slice::from_raw_parts(ptr, n).to_vec();
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
 
         let guard = STT.lock().unwrap();
@@ -362,7 +362,7 @@ pub extern "C" fn Java_com_jarvis15r_WakeWordService_nativeFeedAudio(
             engine.feed(pcm)
         };
         let rel: extern "C" fn(JNIEnvPtr, JShortArray, *mut i16, i32) =
-            std::mem::transmute(std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
+            std::mem::transmute(*table.add(IDX_RELEASE_SHORT_ARRAY_ELEMENTS));
         rel(env, samples, ptr, 0);
         detected
     }
