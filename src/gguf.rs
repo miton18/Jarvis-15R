@@ -255,11 +255,53 @@ fn read_value(r: &mut Cursor<&[u8]>, vtype: u32) -> io::Result<Value> {
     })
 }
 
-/// Convertit un GGUF parsé en `.bin` maison : header JARV + tenseurs F32 à plat.
+pub const DTYPE_F32: u32 = 0;
+pub const DTYPE_Q4: u32 = 1; // INT4 par groupes + scales f32
+pub const Q4_GROUP: usize = 32;
+
+/// Quantifie f32 -> INT4 symétrique par groupe de Q4_GROUP (packing 2 valeurs/octet).
+/// Retourne (octets packés, scales f32 par groupe).
+pub fn quantize_q4(data: &[f32]) -> (Vec<u8>, Vec<f32>) {
+    let n_groups = data.len().div_ceil(Q4_GROUP);
+    let mut scales = vec![0.0f32; n_groups];
+    let mut packed = vec![0u8; data.len().div_ceil(2)];
+    for g in 0..n_groups {
+        let start = g * Q4_GROUP;
+        let end = (start + Q4_GROUP).min(data.len());
+        let group = &data[start..end];
+        let max_abs = group.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
+        let scale = if max_abs > 0.0 { max_abs / 7.0 } else { 1.0 };
+        scales[g] = scale;
+        for i in 0..end - start {
+            let q = ((group[i] / scale).round() as i32).clamp(-8, 7) + 8; // 0..15
+            if i % 2 == 0 {
+                packed[start / 2 + i / 2] = (q as u8) & 0x0F;
+            } else {
+                packed[start / 2 + i / 2] |= (q as u8) << 4;
+            }
+        }
+    }
+    (packed, scales)
+}
+
+/// Déquantifie un tenseur Q4 (packed + scales) en f32.
+pub fn dequantize_q4(packed: &[u8], scales: &[f32], n: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let byte = packed[i / 2];
+        let q = if i % 2 == 0 { byte & 0x0F } else { byte >> 4 };
+        let v = (q as i32 - 8) as f32 * scales[i / Q4_GROUP];
+        out.push(v);
+    }
+    out
+}
+
+/// Convertit un GGUF parsé en `.bin` maison : header JARV + tenseurs.
+/// Les matrices 2D F32 sont quantifiées Q4 ; les vecteurs (norms) restent F32.
 pub fn to_jarv_bin(gguf: &Gguf) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     out.extend_from_slice(JARV_MAGIC);
-    out.extend_from_slice(&1u32.to_le_bytes()); // version du format
+    out.extend_from_slice(&2u32.to_le_bytes()); // version du format (2 = Q4)
     out.extend_from_slice(&(gguf.tensors.len() as u64).to_le_bytes());
     for t in &gguf.tensors {
         if !t.ggml_type.is_supported() {
@@ -275,16 +317,30 @@ pub fn to_jarv_bin(gguf: &Gguf) -> io::Result<Vec<u8>> {
         for d in &t.dims {
             out.extend_from_slice(&d.to_le_bytes());
         }
-        out.extend_from_slice(&0u32.to_le_bytes()); // dtype F32
         let n = t.n_elements() as usize;
         let start = t.offset as usize;
         let end = start + n * 4;
-        let data = gguf
+        let raw = gguf
             .data
             .get(start..end)
             .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "tenseur hors limites"))?;
-        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
-        out.extend_from_slice(data);
+        let f32s: Vec<f32> = raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+
+        let is_matrix = t.dims.len() == 2 && t.ggml_type == GgmlType::F32;
+        if is_matrix {
+            let (packed, scales) = quantize_q4(&f32s);
+            out.extend_from_slice(&DTYPE_Q4.to_le_bytes());
+            out.extend_from_slice(&(packed.len() as u64).to_le_bytes());
+            out.extend_from_slice(&packed);
+            out.extend_from_slice(&(scales.len() as u64).to_le_bytes());
+            for s in &scales {
+                out.extend_from_slice(&s.to_le_bytes());
+            }
+        } else {
+            out.extend_from_slice(&DTYPE_F32.to_le_bytes());
+            out.extend_from_slice(&(raw.len() as u64).to_le_bytes());
+            out.extend_from_slice(raw);
+        }
     }
     Ok(out)
 }
@@ -353,7 +409,8 @@ mod tests {
         let g = Gguf::parse(&synthetic_gguf()).unwrap();
         let bin = to_jarv_bin(&g).unwrap();
         assert_eq!(&bin[..4], JARV_MAGIC);
-        assert!(bin.windows(4).any(|w| w == 1.0f32.to_le_bytes()));
+        assert_eq!(u32::from_le_bytes(bin[4..8].try_into().unwrap()), 2); // version 2 (Q4)
+        assert!(bin.len() < synthetic_gguf().len()); // la matrice 2D est compressée
     }
 
     #[test]
@@ -362,5 +419,22 @@ mod tests {
         assert_eq!(align_up(1, 32), 32);
         assert_eq!(align_up(32, 32), 32);
         assert_eq!(align_up(33, 32), 64);
+    }
+
+    #[test]
+    fn q4_roundtrip_bounded_error() {
+        let data: Vec<f32> = (0..100).map(|i| (i as f32 * 0.13 - 6.0).sin()).collect();
+        let (packed, scales) = quantize_q4(&data);
+        assert!(packed.len() <= data.len() / 2 + 1); // ~4 bits/poids
+        let back = dequantize_q4(&packed, &scales, data.len());
+        let max_err = data.iter().zip(&back).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let max_abs = data.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
+        assert!(max_err <= max_abs / 7.0 + 1e-6); // erreur bornée par le scale
+    }
+
+    #[test]
+    fn q4_scales_positive() {
+        let (_, scales) = quantize_q4(&[0.0; 64]);
+        assert!(scales.iter().all(|&s| s > 0.0));
     }
 }

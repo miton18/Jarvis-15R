@@ -26,7 +26,24 @@ impl Config {
 pub struct Tensor {
     pub name: String,
     pub dims: Vec<usize>,
+    pub dtype: u32, // 0=F32 (data), 1=Q4 (packed+scales)
     pub data: Vec<f32>,
+    pub packed: Vec<u8>,
+    pub scales: Vec<f32>,
+}
+
+impl Tensor {
+    pub fn n_elements(&self) -> usize {
+        self.dims.iter().product()
+    }
+    /// Accès f32 : direct ou déquantifié à la volée (Q4).
+    pub fn as_f32(&self) -> Vec<f32> {
+        if self.dtype == 0 {
+            self.data.clone()
+        } else {
+            crate::gguf::dequantize_q4(&self.packed, &self.scales, self.n_elements())
+        }
+    }
 }
 
 pub struct Model {
@@ -64,15 +81,29 @@ impl Model {
             for _ in 0..n_dims {
                 dims.push(u64_at(b, &mut pos) as usize);
             }
-            let _dtype = u32_at(b, &mut pos);
-            let len = u64_at(b, &mut pos) as usize;
-            let n = len / 4;
-            let mut data = Vec::with_capacity(n);
-            for i in 0..n {
-                data.push(f32_at(b, pos + i * 4));
-            }
-            pos += len;
-            tensors.push(Tensor { name, dims, data });
+            let dtype = u32_at(b, &mut pos);
+            let (data, packed, scales) = if dtype == 1 {
+                let plen = u64_at(b, &mut pos) as usize;
+                let p = b[pos..pos + plen].to_vec();
+                pos += plen;
+                let slen = u64_at(b, &mut pos) as usize;
+                let mut scales = Vec::with_capacity(slen);
+                for i in 0..slen {
+                    scales.push(f32_at(b, pos + i * 4));
+                }
+                pos += slen * 4;
+                (Vec::new(), p, scales)
+            } else {
+                let len = u64_at(b, &mut pos) as usize;
+                let n = len / 4;
+                let mut data = Vec::with_capacity(n);
+                for i in 0..n {
+                    data.push(f32_at(b, pos + i * 4));
+                }
+                pos += len;
+                (data, Vec::new(), Vec::new())
+            };
+            tensors.push(Tensor { name, dims, dtype, data, packed, scales });
         }
         // Config déduite des tenseurs (noms standardisés type LFM/GGUF).
         let emb = tensors.iter().find(|t| t.name == "token_embd.weight").ok_or("token_embd.weight absent")?;
@@ -127,9 +158,9 @@ impl Model {
             let wq = self.tensor(&(p.clone() + "attn_q.weight")).unwrap();
             let wk = self.tensor(&(p.clone() + "attn_k.weight")).unwrap();
             let wv = self.tensor(&(p.clone() + "attn_v.weight")).unwrap();
-            let mut q = matvec(&wq.data, &h, cfg.n_embd, cfg.n_embd);
+            let mut q = matvec_t(wq, &h);
             let mut k = matvec(&wk.data, &h, cfg.n_kv_heads * hd, cfg.n_embd);
-            let v = matvec(&wv.data, &h, cfg.n_kv_heads * hd, cfg.n_embd);
+            let v = matvec_t(wv, &h);
             // RoPE sur q (par tête) et k
             for head in 0..cfg.n_heads {
                 rope(&mut q[head * hd..(head + 1) * hd], pos, hd, cfg.rope_base);
@@ -167,7 +198,7 @@ impl Model {
                 }
             }
             let wo = self.tensor(&(p.clone() + "attn_output.weight")).unwrap();
-            let proj = matvec(&wo.data, &attn_out, cfg.n_embd, cfg.n_embd);
+            let proj = matvec_t(wo, &attn_out);
             for i in 0..cfg.n_embd {
                 x[i] += proj[i];
             }
@@ -175,13 +206,13 @@ impl Model {
             let ffn_norm = self.tensor(&(p.clone() + "ffn_norm.weight")).unwrap();
             let mut h2 = x.clone();
             rmsnorm(&mut h2, &ffn_norm.data);
-            let gate = matvec(&self.tensor(&(p.clone() + "ffn_gate.weight")).unwrap().data, &h2, cfg.n_ff, cfg.n_embd);
-            let up = matvec(&self.tensor(&(p.clone() + "ffn_up.weight")).unwrap().data, &h2, cfg.n_ff, cfg.n_embd);
+            let gate = matvec_t(self.tensor(&(p.clone() + "ffn_gate.weight")).unwrap(), &h2);
+            let up = matvec_t(self.tensor(&(p.clone() + "ffn_up.weight")).unwrap(), &h2);
             let mut hidden = vec![0.0f32; cfg.n_ff];
             for i in 0..cfg.n_ff {
                 hidden[i] = silu(gate[i]) * up[i];
             }
-            let down = matvec(&self.tensor(&(p + "ffn_down.weight")).unwrap().data, &hidden, cfg.n_embd, cfg.n_ff);
+            let down = matvec_t(self.tensor(&(p + "ffn_down.weight")).unwrap(), &hidden);
             for i in 0..cfg.n_embd {
                 x[i] += down[i];
             }
@@ -190,7 +221,7 @@ impl Model {
         let final_norm = self.tensor("final_norm.weight").unwrap();
         rmsnorm(&mut x, &final_norm.data);
         let wout = self.tensor("output.weight").unwrap_or_else(|| self.tensor("token_embd.weight").unwrap());
-        let logits = matvec(&wout.data, &x, cfg.vocab, cfg.n_embd);
+        let logits = matvec_t(wout, &x);
         kv.pos += 1;
         logits
     }
@@ -253,6 +284,33 @@ pub fn softmax(x: &mut [f32]) {
 
 pub fn silu(x: f32) -> f32 {
     x / (1.0 + (-x).exp())
+}
+
+/// y = x @ W pour un Tensor (F32 direct, Q4 déquantifié par ligne à la volée).
+pub fn matvec_t(t: &Tensor, x: &[f32]) -> Vec<f32> {
+    let out = t.dims[0];
+    let inp = t.dims[1];
+    if t.dtype == 0 {
+        return matvec(&t.data, x, out, inp);
+    }
+    // Q4 : déquantifie uniquement la ligne utile
+    let hd = crate::gguf::Q4_GROUP;
+    let mut y = vec![0.0f32; out];
+    for o in 0..out {
+        let base = o * inp;
+        let mut acc = 0.0f32;
+        let mut i = 0;
+        while i < inp {
+            let g = (base + i) / hd;
+            let byte = t.packed[(base + i) / 2];
+            let q = if (base + i) % 2 == 0 { byte & 0x0F } else { byte >> 4 };
+            let v = (q as i32 - 8) as f32 * t.scales[g];
+            acc += v * x[i];
+            i += 1;
+        }
+        y[o] = acc;
+    }
+    y
 }
 
 /// y = x @ W  (x: [in], W: [out, in] row-major) -> [out]
@@ -412,7 +470,7 @@ mod tests {
         let mut push = |name: &str, dims: Vec<usize>, seed: f32| {
             let n: usize = dims.iter().product();
             let data: Vec<f32> = (0..n).map(|i| ((i as f32 * 0.37 + seed).sin()) * 0.1).collect();
-            tensors.push(Tensor { name: name.to_string(), dims, data });
+            tensors.push(Tensor { name: name.to_string(), dims, dtype: 0, data, packed: Vec::new(), scales: Vec::new() });
         };
         push("token_embd.weight", vec![8, 8], 1.0);
         push("final_norm.weight", vec![8], 2.0);
@@ -438,6 +496,25 @@ mod tests {
         let gen2 = model.generate(&[1, 2], 4, 0.0, 1.0, 7);
         assert_eq!(gen1.len(), 4);
         assert_eq!(gen1, gen2); // déterministe
+    }
+
+    #[test]
+    fn q4_tensor_matches_f32() {
+        let w: Vec<f32> = (0..64).map(|i| (i as f32 * 0.11).sin()).collect();
+        let x: Vec<f32> = (0..8).map(|i| 1.0 - i as f32 * 0.1).collect();
+        let (packed, scales) = crate::gguf::quantize_q4(&w);
+        let t = Tensor {
+            name: "w".into(),
+            dims: vec![8, 8],
+            dtype: 1,
+            data: Vec::new(),
+            packed,
+            scales,
+        };
+        let y_q4 = matvec_t(&t, &x);
+        let y_f32 = matvec(&w, &x, 8, 8);
+        let max_err = y_q4.iter().zip(&y_f32).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert!(max_err < 0.2, "erreur Q4 trop grande: {max_err}"); // ~8 termes * scale/2
     }
 
     #[test]
