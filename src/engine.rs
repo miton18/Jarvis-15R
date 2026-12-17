@@ -79,14 +79,12 @@ impl Model {
         let vocab = emb.dims[0];
         let n_embd = emb.dims[1];
         let n_layers = tensors.iter().filter(|t| t.name.starts_with("blk.") && t.name.ends_with("attn_norm.weight")).count();
-        let attn = tensors.iter().find(|t| t.name.ends_with("attn_q.weight")).ok_or("attn_q absent")?;
-        let n_heads = attn.dims[0] / (n_embd / attn.dims[1] / 1); // placeholder, affiné dessous
-        let _ = n_heads;
-        let head_dim_guess = 64; // par défaut; surcharge via config externe plus tard
-        let n_heads = n_embd / head_dim_guess;
+        let head_dim_guess = 64; // surcharge via load_bin_with_config
+        let attn_q = tensors.iter().find(|t| t.name.ends_with("attn_q.weight")).ok_or("attn_q absent")?;
+        let n_heads = attn_q.dims[0] / head_dim_guess;
         let n_kv_heads = tensors
             .iter()
-            .find(|t| t.name.ends_with("attn_kv.weight"))
+            .find(|t| t.name.ends_with("attn_k.weight"))
             .map(|t| t.dims[0] / head_dim_guess)
             .unwrap_or(n_heads);
         let ffn = tensors.iter().find(|t| t.name.ends_with("ffn_down.weight")).ok_or("ffn_down absent")?;
@@ -104,6 +102,120 @@ impl Model {
             },
             tensors,
         })
+    }
+
+    pub fn load_bin_with_config(path: &str, cfg: Config) -> Result<Self, String> {
+        let mut m = Self::load_bin(path)?;
+        m.cfg = cfg;
+        Ok(m)
+    }
+
+    /// Forward d'un token avec le KV cache ; retourne les logits [vocab].
+    pub fn forward(&self, token: usize, kv: &mut KvCache) -> Vec<f32> {
+        let cfg = &self.cfg;
+        let hd = cfg.head_dim();
+        let emb = self.tensor("token_embd.weight").unwrap();
+        let mut x = emb.data[token * cfg.n_embd..(token + 1) * cfg.n_embd].to_vec();
+        let pos = kv.pos;
+
+        for l in 0..cfg.n_layers {
+            let p = format!("blk.{l}.");
+            // --- attention ---
+            let norm = self.tensor(&(p.clone() + "attn_norm.weight")).unwrap();
+            let mut h = x.clone();
+            rmsnorm(&mut h, &norm.data);
+            let wq = self.tensor(&(p.clone() + "attn_q.weight")).unwrap();
+            let wk = self.tensor(&(p.clone() + "attn_k.weight")).unwrap();
+            let wv = self.tensor(&(p.clone() + "attn_v.weight")).unwrap();
+            let mut q = matvec(&wq.data, &h, cfg.n_embd, cfg.n_embd);
+            let mut k = matvec(&wk.data, &h, cfg.n_kv_heads * hd, cfg.n_embd);
+            let v = matvec(&wv.data, &h, cfg.n_kv_heads * hd, cfg.n_embd);
+            // RoPE sur q (par tête) et k
+            for head in 0..cfg.n_heads {
+                rope(&mut q[head * hd..(head + 1) * hd], pos, hd, cfg.rope_base);
+            }
+            for head in 0..cfg.n_kv_heads {
+                rope(&mut k[head * hd..(head + 1) * hd], pos, hd, cfg.rope_base);
+            }
+            // stocke k,v dans le cache
+            let lk = &mut kv.k[l];
+            let lv = &mut kv.v[l];
+            for head in 0..cfg.n_kv_heads {
+                let off = (head * cfg.max_seq + pos) * hd;
+                lk[off..off + hd].copy_from_slice(&k[head * hd..(head + 1) * hd]);
+                lv[off..off + hd].copy_from_slice(&v[head * hd..(head + 1) * hd]);
+            }
+            // attention par tête (GQA : répétition kv -> q)
+            let mut attn_out = vec![0.0f32; cfg.n_embd];
+            let scale = 1.0 / (hd as f32).sqrt();
+            for head in 0..cfg.n_heads {
+                let kv_head = head / (cfg.n_heads / cfg.n_kv_heads);
+                let qh = &q[head * hd..(head + 1) * hd];
+                let mut scores = vec![0.0f32; pos + 1];
+                for t in 0..=pos {
+                    let off = (kv_head * cfg.max_seq + t) * hd;
+                    let kh = &kv.k[l][off..off + hd];
+                    scores[t] = qh.iter().zip(kh).map(|(a, b)| a * b).sum::<f32>() * scale;
+                }
+                softmax(&mut scores);
+                for t in 0..=pos {
+                    let off = (kv_head * cfg.max_seq + t) * hd;
+                    let vh = &kv.v[l][off..off + hd];
+                    for i in 0..hd {
+                        attn_out[head * hd + i] += scores[t] * vh[i];
+                    }
+                }
+            }
+            let wo = self.tensor(&(p.clone() + "attn_output.weight")).unwrap();
+            let proj = matvec(&wo.data, &attn_out, cfg.n_embd, cfg.n_embd);
+            for i in 0..cfg.n_embd {
+                x[i] += proj[i];
+            }
+            // --- FFN SwiGLU ---
+            let ffn_norm = self.tensor(&(p.clone() + "ffn_norm.weight")).unwrap();
+            let mut h2 = x.clone();
+            rmsnorm(&mut h2, &ffn_norm.data);
+            let gate = matvec(&self.tensor(&(p.clone() + "ffn_gate.weight")).unwrap().data, &h2, cfg.n_ff, cfg.n_embd);
+            let up = matvec(&self.tensor(&(p.clone() + "ffn_up.weight")).unwrap().data, &h2, cfg.n_ff, cfg.n_embd);
+            let mut hidden = vec![0.0f32; cfg.n_ff];
+            for i in 0..cfg.n_ff {
+                hidden[i] = silu(gate[i]) * up[i];
+            }
+            let down = matvec(&self.tensor(&(p + "ffn_down.weight")).unwrap().data, &hidden, cfg.n_embd, cfg.n_ff);
+            for i in 0..cfg.n_embd {
+                x[i] += down[i];
+            }
+        }
+
+        let final_norm = self.tensor("final_norm.weight").unwrap();
+        rmsnorm(&mut x, &final_norm.data);
+        let wout = self.tensor("output.weight").unwrap_or_else(|| self.tensor("token_embd.weight").unwrap());
+        let logits = matvec(&wout.data, &x, cfg.vocab, cfg.n_embd);
+        kv.pos += 1;
+        logits
+    }
+
+    /// Génère `max_new` tokens après `prompt`.
+    pub fn generate(&self, prompt: &[usize], max_new: usize, temperature: f32, top_p: f32, seed: u64) -> Vec<usize> {
+        let mut kv = KvCache::new(self.cfg.n_layers, self.cfg.n_kv_heads, self.cfg.max_seq, self.cfg.head_dim());
+        let mut rng = Lcg::new(seed);
+        let mut out = Vec::new();
+        let mut tokens = prompt.to_vec();
+        for &t in prompt {
+            let _ = self.forward(t, &mut kv);
+        }
+        for _ in 0..max_new {
+            if tokens.is_empty() {
+                break;
+            }
+            let last = *tokens.last().unwrap();
+            // forward déjà fait pour le dernier token du prompt ; on réutilise
+            let mut logits = self.forward(last, &mut kv);
+            let next = sample(&mut logits, temperature, top_p, &mut rng);
+            out.push(next);
+            tokens.push(next);
+        }
+        out
     }
 }
 
@@ -281,6 +393,51 @@ mod tests {
         let b = sample(&mut logits.clone(), 0.8, 0.9, &mut r2);
         assert_eq!(a, b);
         assert_eq!(sample_argmax(&logits), 1);
+    }
+
+    #[test]
+    fn tiny_model_forward_and_generate() {
+        // Micro-modèle synthétique déterministe : vocab=8, embd=8, 1 couche, 2 heads.
+        let cfg = Config {
+            vocab: 8,
+            n_embd: 8,
+            n_layers: 1,
+            n_heads: 2,
+            n_kv_heads: 2,
+            n_ff: 16,
+            rope_base: 10000.0,
+            max_seq: 32,
+        };
+        let mut tensors = Vec::new();
+        let mut push = |name: &str, dims: Vec<usize>, seed: f32| {
+            let n: usize = dims.iter().product();
+            let data: Vec<f32> = (0..n).map(|i| ((i as f32 * 0.37 + seed).sin()) * 0.1).collect();
+            tensors.push(Tensor { name: name.to_string(), dims, data });
+        };
+        push("token_embd.weight", vec![8, 8], 1.0);
+        push("final_norm.weight", vec![8], 2.0);
+        push("output.weight", vec![8, 8], 3.0);
+        push("blk.0.attn_norm.weight", vec![8], 4.0);
+        push("blk.0.attn_q.weight", vec![8, 8], 5.0);
+        push("blk.0.attn_k.weight", vec![8, 8], 6.0);
+        push("blk.0.attn_v.weight", vec![8, 8], 7.0);
+        push("blk.0.attn_output.weight", vec![8, 8], 8.0);
+        push("blk.0.ffn_norm.weight", vec![8], 9.0);
+        push("blk.0.ffn_gate.weight", vec![16, 8], 10.0);
+        push("blk.0.ffn_up.weight", vec![16, 8], 11.0);
+        push("blk.0.ffn_down.weight", vec![8, 16], 12.0);
+        let model = Model { cfg, tensors };
+
+        let mut kv = KvCache::new(1, 2, 32, 4);
+        let logits = model.forward(3, &mut kv);
+        assert_eq!(logits.len(), 8);
+        assert!(logits.iter().all(|v| v.is_finite()));
+        assert_eq!(kv.pos, 1);
+
+        let gen1 = model.generate(&[1, 2], 4, 0.0, 1.0, 7);
+        let gen2 = model.generate(&[1, 2], 4, 0.0, 1.0, 7);
+        assert_eq!(gen1.len(), 4);
+        assert_eq!(gen1, gen2); // déterministe
     }
 
     #[test]
