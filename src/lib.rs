@@ -1,5 +1,7 @@
 pub mod agent;
 pub mod aldes;
+pub mod engine;
+pub mod tokenizer;
 pub mod audio;
 pub mod features;
 pub mod gguf;
