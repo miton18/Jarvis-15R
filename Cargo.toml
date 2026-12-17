@@ -21,6 +21,10 @@ ha = ["dep:ureq"]
 # Connecteurs Somfy Taohoma et Aldes Connect.
 tahoma = ["dep:ureq"]
 aldes = ["dep:ureq"]
+# LLM local : moteur custom branché (model .bin + tokenizer.json via env).
+llm = []
+# Offload GEMM sur NPU via QNN (libQnnHtp.so, FFI main).
+qnn = []
 # Moteur wake word ONNX on-device (openWakeWord), chargé dynamiquement.
 onnx = ["dep:ort"]
 

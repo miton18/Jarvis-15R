@@ -6,6 +6,10 @@ pub mod audio;
 pub mod features;
 pub mod gguf;
 pub mod homeassistant;
+#[cfg(feature = "llm")]
+pub mod llm;
+#[cfg(feature = "qnn")]
+pub mod qnn;
 pub mod keyword;
 pub mod wakeword_audio;
 #[cfg(target_os = "android")]
